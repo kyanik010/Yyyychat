@@ -1,8 +1,5 @@
 import type { ServerCountry } from "../types/chat";
 
-export const API_BASE_URL = "https://api.twostrangers.dev";
-export const WS_BASE_URL = "wss://api.twostrangers.dev/ws";
-export const TURNSTILE_SITEKEY = "0x4AAAAAAGnGip_72fow1GtA";
 export const TURNSTILE_ACTION = "start_chat";
 export const TURNSTILE_SCRIPT_URL =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?onload=__onTwoStrangersTurnstileLoad&render=explicit";
@@ -40,35 +37,40 @@ declare global {
 
 let turnstileLoaderPromise: Promise<TurnstileInstance> | null = null;
 
+export async function getTurnstileSiteKey(): Promise<string> {
+  const response = await fetch("/api/config", { cache: "no-store" });
+  if (!response.ok) throw new Error("تعذّر تحميل إعدادات الحماية.");
+  const data = await response.json() as { turnstileSiteKey?: unknown };
+  if (typeof data.turnstileSiteKey !== "string" || !data.turnstileSiteKey) {
+    throw new Error("لم يتم إعداد مفتاح الحماية في الخادم بعد.");
+  }
+  return data.turnstileSiteKey;
+}
+
 export function loadTurnstileWidget(): Promise<TurnstileInstance> {
   if (typeof window !== "undefined" && window.turnstile) {
     return Promise.resolve(window.turnstile);
   }
-  if (turnstileLoaderPromise) {
-    return turnstileLoaderPromise;
-  }
+  if (turnstileLoaderPromise) return turnstileLoaderPromise;
 
   turnstileLoaderPromise = new Promise<TurnstileInstance>((resolve, reject) => {
     window.__onTwoStrangersTurnstileLoad = () => {
       delete window.__onTwoStrangersTurnstileLoad;
-      if (window.turnstile) {
-        resolve(window.turnstile);
-      } else {
+      if (window.turnstile) resolve(window.turnstile);
+      else {
         turnstileLoaderPromise = null;
         reject(new Error("تعذّر تهيئة أداة التحقق الأمني."));
       }
     };
 
-    const existing = document.querySelector('script[data-twostrangers-turnstile="true"]');
-    if (existing) {
-      existing.remove();
-    }
+    const existing = document.querySelector('script[data-sodfa-turnstile="true"]');
+    if (existing) existing.remove();
 
     const script = document.createElement("script");
     script.src = TURNSTILE_SCRIPT_URL;
     script.async = true;
     script.defer = true;
-    script.dataset.twostrangersTurnstile = "true";
+    script.dataset.sodfaTurnstile = "true";
     script.onerror = () => {
       delete window.__onTwoStrangersTurnstileLoad;
       turnstileLoaderPromise = null;
@@ -80,44 +82,47 @@ export function loadTurnstileWidget(): Promise<TurnstileInstance> {
   return turnstileLoaderPromise;
 }
 
-export async function verifyTurnstileToken(token: string): Promise<string> {
+export async function verifyTurnstileToken(token: string, country: string): Promise<string> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}/api/verify`, {
+    response = await fetch("/api/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token }),
+      body: JSON.stringify({ token, country }),
       signal: AbortSignal.timeout(10000),
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === "TimeoutError") {
       throw new Error("انتهت مهلة الاتصال بخادم التحقق. حاول مرة أخرى.");
     }
-    throw new Error(
-      "تعذّر الوصول إلى خادم التحقق الأصلي. قد يمنع الخادم الطلبات من هذا النطاق (CORS) أو توجد مشكلة في الشبكة."
-    );
+    throw new Error("تعذّر الوصول إلى خادم صُدفة. تحقق من اتصالك بالإنترنت.");
   }
 
   if (!response.ok) {
+    if (response.status === 503) {
+      throw new Error("لم يكتمل إعداد خادم صُدفة بعد. أضف مفاتيح الحماية ثم أعد المحاولة.");
+    }
     throw new Error("رفض الخادم رمز التحقق الأمني. يُرجى المحاولة مجدداً.");
   }
 
   let data: { ok?: unknown; ticket?: unknown };
   try {
-    data = (await response.json()) as { ok?: unknown; ticket?: unknown };
+    data = await response.json() as { ok?: unknown; ticket?: unknown };
   } catch {
     throw new Error("استجابة غير صالحة من خادم التحقق.");
   }
 
-  if (data.ok !== true || typeof data.ticket !== "string" || data.ticket.length === 0) {
+  if (data.ok !== true || typeof data.ticket !== "string" || !data.ticket) {
     throw new Error("فشل التحقق الأمني. يُرجى المحاولة مرة أخرى.");
   }
-
   return data.ticket;
 }
 
 export function buildWebSocketUrl(ticket?: string | null): string {
-  return ticket ? `${WS_BASE_URL}?ticket=${encodeURIComponent(ticket)}` : WS_BASE_URL;
+  const url = new URL("/ws", window.location.origin);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  if (ticket) url.searchParams.set("ticket", ticket);
+  return url.toString();
 }
 
 export function parseServerCountry(payload: Record<string, unknown>): ServerCountry | null {
@@ -129,10 +134,7 @@ export function parseServerCountry(payload: Record<string, unknown>): ServerCoun
   const name = nested ? nested.name : payload.name;
 
   if (typeof code === "string" && typeof name === "string" && code && name) {
-    return {
-      code: code.toUpperCase(),
-      name,
-    };
+    return { code: code.toUpperCase(), name };
   }
   return null;
 }

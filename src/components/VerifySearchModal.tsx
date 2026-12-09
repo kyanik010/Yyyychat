@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AlertCircle, ArrowRight, RefreshCw, ShieldCheck } from "lucide-react";
 import {
+  getTurnstileSiteKey,
   loadTurnstileWidget,
   TURNSTILE_ACTION,
-  TURNSTILE_SITEKEY,
   verifyTurnstileToken,
 } from "../services/twostrangersProtocol";
 import type { ArabCountry, VerifyStatus } from "../types/chat";
@@ -42,61 +42,50 @@ export const VerifySearchModal: React.FC<VerifySearchModalProps> = ({
 
     const submitToken = async (token: string) => {
       if (verifyStatusRef.current === "verifying") return;
+      if (!selectedCountry) {
+        setVerifyStatus("error");
+        setErrorMessage("اختر الدولة أولاً ثم أعد المحاولة.");
+        return;
+      }
       setVerifyStatus("verifying");
       setErrorMessage("");
       try {
-        const ticket = await verifyTurnstileToken(token);
-        if (!cancelled) {
-          onVerified(ticket);
-        }
+        const ticket = await verifyTurnstileToken(token, selectedCountry.code);
+        if (!cancelled) onVerified(ticket);
       } catch (err) {
         if (!cancelled) {
           setVerifyStatus("error");
           setErrorMessage(
-            err instanceof Error
-              ? err.message
-              : "تعذّر إتمام التحقق الأمني. يُرجى المحاولة مجدداً."
+            err instanceof Error ? err.message : "تعذّر إتمام التحقق الأمني. يُرجى المحاولة مجدداً."
           );
           if (widgetIdRef.current && window.turnstile) {
-            try {
-              window.turnstile.reset(widgetIdRef.current);
-            } catch {
-              // Ignore widget reset error
-            }
+            try { window.turnstile.reset(widgetIdRef.current); } catch { /* Ignore reset error */ }
           }
         }
       }
     };
 
-    loadTurnstileWidget()
-      .then((turnstile) => {
+    Promise.all([loadTurnstileWidget(), getTurnstileSiteKey()])
+      .then(([turnstile, sitekey]) => {
         if (cancelled || !widgetContainerRef.current) return;
         setVerifyStatus("ready");
         widgetIdRef.current = turnstile.render(widgetContainerRef.current, {
-          sitekey: TURNSTILE_SITEKEY,
+          sitekey,
           action: TURNSTILE_ACTION,
           theme: "dark",
           language: "ar",
-          callback: (token: string) => {
-            void submitToken(token);
-          },
+          callback: (token: string) => { void submitToken(token); },
           "error-callback": () => {
             if (cancelled) return;
             setVerifyStatus("error");
-            setErrorMessage(
-              "تعذّر إتمام التحقق الأمني عبر Cloudflare Turnstile. قد يكون النطاق الحالي غير مضاف في إعدادات الحماية الأصلية."
-            );
+            setErrorMessage("تعذّر إتمام التحقق الأمني عبر Cloudflare Turnstile.");
           },
           "expired-callback": () => {
             if (cancelled) return;
             setVerifyStatus("error");
             setErrorMessage("انتهت صلاحية التحقق. يُرجى المحاولة مرة أخرى.");
             if (widgetIdRef.current && window.turnstile) {
-              try {
-                window.turnstile.reset(widgetIdRef.current);
-              } catch {
-                // Ignore
-              }
+              try { window.turnstile.reset(widgetIdRef.current); } catch { /* Ignore */ }
             }
           },
           "timeout-callback": () => {
@@ -104,11 +93,7 @@ export const VerifySearchModal: React.FC<VerifySearchModalProps> = ({
             setVerifyStatus("error");
             setErrorMessage("انتهت مهلة التحقق الأمني. يُرجى المحاولة مرة أخرى.");
             if (widgetIdRef.current && window.turnstile) {
-              try {
-                window.turnstile.reset(widgetIdRef.current);
-              } catch {
-                // Ignore
-              }
+              try { window.turnstile.reset(widgetIdRef.current); } catch { /* Ignore */ }
             }
           },
         });
@@ -117,24 +102,18 @@ export const VerifySearchModal: React.FC<VerifySearchModalProps> = ({
         if (cancelled) return;
         setVerifyStatus("error");
         setErrorMessage(
-          err instanceof Error
-            ? err.message
-            : "تعذّر تحميل أداة التحقق الأمني. يُرجى المحاولة مجدداً."
+          err instanceof Error ? err.message : "تعذّر تحميل أداة التحقق الأمني. يُرجى المحاولة مجدداً."
         );
       });
 
     return () => {
       cancelled = true;
       if (widgetIdRef.current && window.turnstile) {
-        try {
-          window.turnstile.remove(widgetIdRef.current);
-        } catch {
-          // Ignore remove error
-        }
+        try { window.turnstile.remove(widgetIdRef.current); } catch { /* Ignore remove error */ }
         widgetIdRef.current = null;
       }
     };
-  }, [attempt, onVerified]);
+  }, [attempt, onVerified, selectedCountry]);
 
   return (
     <div className="min-h-[100dvh] sodfa-backdrop flex flex-col">
@@ -163,7 +142,7 @@ export const VerifySearchModal: React.FC<VerifySearchModalProps> = ({
           </h1>
 
           <p className="text-sm text-[#b4b8c5] leading-relaxed mb-5">
-            نستخدم أداة الحماية الأصلية للتأكد من أنك شخص حقيقي قبل فتح قناة المحادثة المباشرة.
+            نستخدم أداة الحماية للتأكد من أنك شخص حقيقي قبل فتح قناة المحادثة المباشرة.
           </p>
 
           {selectedCountry && (
@@ -175,16 +154,11 @@ export const VerifySearchModal: React.FC<VerifySearchModalProps> = ({
             </div>
           )}
 
-          {/* Turnstile Mount Container */}
           <div className="min-h-[76px] flex flex-col items-center justify-center gap-3 py-2">
             <div ref={widgetContainerRef} className="min-h-[65px] flex items-center justify-center" />
-
             {verifyStatus === "loading" && (
-              <p className="text-xs sm:text-sm text-[#b4b8c5] m-0">
-                جاري تحميل أداة التحقق الأمني...
-              </p>
+              <p className="text-xs sm:text-sm text-[#b4b8c5] m-0">جاري تحميل أداة التحقق الأمني...</p>
             )}
-
             {verifyStatus === "verifying" && (
               <p className="text-xs sm:text-sm text-[#e8c96b] font-medium m-0">
                 جاري الاتصال بالخادم وتوثيق الجلسة...
@@ -193,15 +167,10 @@ export const VerifySearchModal: React.FC<VerifySearchModalProps> = ({
           </div>
 
           {verifyStatus === "error" && errorMessage && (
-            <div
-              role="alert"
-              className="mt-4 rounded-2xl border border-[#fb7185]/35 bg-[#fb7185]/10 p-4 text-right space-y-3"
-            >
+            <div role="alert" className="mt-4 rounded-2xl border border-[#fb7185]/35 bg-[#fb7185]/10 p-4 text-right space-y-3">
               <div className="flex items-start gap-2.5">
                 <AlertCircle className="w-5 h-5 text-[#fb7185] shrink-0 mt-0.5" />
-                <p className="text-xs sm:text-sm text-[#ffd5dc] leading-relaxed m-0">
-                  {errorMessage}
-                </p>
+                <p className="text-xs sm:text-sm text-[#ffd5dc] leading-relaxed m-0">{errorMessage}</p>
               </div>
               <button
                 type="button"
