@@ -4,14 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { cloudflare } from "@cloudflare/vite-plugin";
 
 export default defineConfig({
-  plugins: [
-    react(),
-    tailwindcss(),
-    cloudflare({ viteEnvironment: { name: "worker" } }),
-  ],
-  environments: {
-    worker: { build: { sourcemap: true } },
-  },
+  plugins: [react(), tailwindcss(), cloudflare()],
   server: {
     host: "0.0.0.0",
     port: 3000,
