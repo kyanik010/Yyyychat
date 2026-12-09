@@ -1,41 +1,91 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessageSquareHeart, X } from "lucide-react";
 import type { ChatRoomDefinition } from "../shared/rooms";
-import { AdminPortal } from "./components/AdminPortal";
-import { ChatWorkspace } from "./components/ChatWorkspace";
+import { getPublicRouteByPath, isAdminPath, normalizePathname } from "../shared/seo";
 import { CountrySelector } from "./components/CountrySelector";
-import { EndedSummaryScreen } from "./components/EndedSummaryScreen";
-import { FeedbackModal } from "./components/FeedbackModal";
 import { Footer } from "./components/Footer";
 import { Header } from "./components/Header";
 import { HeroSection } from "./components/HeroSection";
 import { HowItWorksSection } from "./components/HowItWorksSection";
-import { RoomChatWorkspace } from "./components/RoomChatWorkspace";
+import {
+  NotFoundPage,
+  PrivacyPage,
+  RandomChatPage,
+  RoomsPage,
+  SaudiChatPage,
+} from "./components/PublicSeoPages";
 import { RoomsSection } from "./components/RoomsSection";
 import { SplashScreen } from "./components/SplashScreen";
 import { useChatSession } from "./hooks/useChatSession";
+import { useDocumentSeo } from "./hooks/useDocumentSeo";
 import { getSavedRoomNickname, saveRoomNickname, useRoomSession } from "./hooks/useRoomSession";
 import type { AppScreen, ArabCountry } from "./types/chat";
 
+const AdminPortal = lazy(() =>
+  import("./components/AdminPortal").then((m) => ({ default: m.AdminPortal }))
+);
+const ChatWorkspace = lazy(() =>
+  import("./components/ChatWorkspace").then((m) => ({ default: m.ChatWorkspace }))
+);
+const RoomChatWorkspace = lazy(() =>
+  import("./components/RoomChatWorkspace").then((m) => ({ default: m.RoomChatWorkspace }))
+);
+const EndedSummaryScreen = lazy(() =>
+  import("./components/EndedSummaryScreen").then((m) => ({ default: m.EndedSummaryScreen }))
+);
+const FeedbackModal = lazy(() =>
+  import("./components/FeedbackModal").then((m) => ({ default: m.FeedbackModal }))
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="min-h-[100dvh] sodfa-backdrop flex items-center justify-center p-6 text-sm text-[#cbbfe0]">
+      جاري التحميل...
+    </div>
+  );
+}
+
 export function App() {
   const [pathname, setPathname] = useState(() =>
-    typeof window !== "undefined" ? window.location.pathname : "/"
+    typeof window !== "undefined" ? normalizePathname(window.location.pathname) : "/"
   );
 
+  useDocumentSeo(pathname);
+
   useEffect(() => {
-    const onPopState = () => setPathname(window.location.pathname);
+    const onPopState = () => setPathname(normalizePathname(window.location.pathname));
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  if (pathname === "/admin" || pathname.startsWith("/admin/")) {
-    return <AdminPortal />;
+  const navigate = useCallback((targetPath: string) => {
+    const normalized = normalizePathname(targetPath);
+    if (typeof window !== "undefined") {
+      if (normalizePathname(window.location.pathname) !== normalized) {
+        window.history.pushState(null, "", normalized);
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    setPathname(normalized);
+  }, []);
+
+  if (isAdminPath(pathname)) {
+    return (
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <AdminPortal />
+      </Suspense>
+    );
   }
 
-  return <MainPlatform />;
+  return <MainPlatform pathname={pathname} onNavigate={navigate} />;
 }
 
-function MainPlatform() {
+interface MainPlatformProps {
+  pathname: string;
+  onNavigate: (path: string) => void;
+}
+
+function MainPlatform({ pathname, onNavigate }: MainPlatformProps) {
   const [showSplash, setShowSplash] = useState(() => {
     try {
       return sessionStorage.getItem("sodfa_splash_seen") !== "1";
@@ -164,6 +214,7 @@ function MainPlatform() {
 
   const startChatWithCountry = useCallback(
     (country: ArabCountry) => {
+      setSelectedCountry(country);
       setSelectionPromptError(false);
       setScreen("chat");
       session.connect(country.code);
@@ -176,8 +227,13 @@ function MainPlatform() {
       startChatWithCountry(selectedCountry);
       return;
     }
-    scrollToSection("countries");
-  }, [selectedCountry, scrollToSection, startChatWithCountry]);
+    const el = document.getElementById("countries");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    onNavigate("/random-chat");
+  }, [selectedCountry, startChatWithCountry, onNavigate]);
 
   const handleSelectCountry = useCallback((country: ArabCountry) => {
     setSelectedCountry(country);
@@ -240,62 +296,125 @@ function MainPlatform() {
     setUnreadReplies(unread);
   }, []);
 
+  const handleNavigatePublic = useCallback(
+    (path: string) => {
+      setScreen("landing");
+      onNavigate(path);
+    },
+    [onNavigate]
+  );
+
+  const activeRoute = getPublicRouteByPath(pathname);
+
   return (
     <>
       {showSplash && <SplashScreen onComplete={handleSplashComplete} />}
 
       {screen === "chat" && (
-        <ChatWorkspace
-          session={session}
-          selectedCountry={selectedCountry}
-          onEndChat={handleEndChat}
-          onHome={handleReturnHomeFromChat}
-        />
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <ChatWorkspace
+            session={session}
+            selectedCountry={selectedCountry}
+            onEndChat={handleEndChat}
+            onHome={handleReturnHomeFromChat}
+          />
+        </Suspense>
       )}
 
       {screen === "room" && (
-        <RoomChatWorkspace session={roomSession} onLeave={handleLeaveRoom} />
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <RoomChatWorkspace session={roomSession} onLeave={handleLeaveRoom} />
+        </Suspense>
       )}
 
       {screen === "ended_by_user" && (
-        <EndedSummaryScreen
-          selectedCountry={selectedCountry}
-          onStartNew={handleStartNewChat}
-          onHome={() => setScreen("landing")}
-        />
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <EndedSummaryScreen
+            selectedCountry={selectedCountry}
+            onStartNew={handleStartNewChat}
+            onHome={() => setScreen("landing")}
+          />
+        </Suspense>
       )}
 
       {screen === "landing" && (
         <div className="min-h-[100dvh] sodfa-backdrop flex flex-col">
           <Header
+            currentPath={pathname}
+            onNavigate={handleNavigatePublic}
             onStartClick={handleStartFromHeroOrHeader}
             onOpenFeedback={handleOpenFeedback}
             unreadReplies={unreadReplies}
           />
           <main className="flex-1">
-            <HeroSection
-              onStartClick={handleStartFromHeroOrHeader}
-              onRoomsClick={() => scrollToSection("rooms")}
-              onOpenFeedback={handleOpenFeedback}
-              onlineCount={session.onlineCount}
-              totalRoomUsers={totalRoomUsers}
-              unreadReplies={unreadReplies}
-            />
-            <CountrySelector
-              selectedCountry={selectedCountry}
-              onSelectCountry={handleSelectCountry}
-              onSearchClick={handleSearchClick}
-              selectionPromptError={selectionPromptError}
-            />
-            <RoomsSection
-              roomCounts={roomCounts}
-              nickname={roomNickname}
-              onNicknameChange={handleNicknameChange}
-              onEnterRoom={handleEnterRoom}
-            />
-            <HowItWorksSection />
+            {activeRoute?.id === "home" && (
+              <>
+                <HeroSection
+                  onStartClick={handleStartFromHeroOrHeader}
+                  onRoomsClick={() => scrollToSection("rooms")}
+                  onOpenFeedback={handleOpenFeedback}
+                  onlineCount={session.onlineCount}
+                  totalRoomUsers={totalRoomUsers}
+                  unreadReplies={unreadReplies}
+                />
+                <CountrySelector
+                  selectedCountry={selectedCountry}
+                  onSelectCountry={handleSelectCountry}
+                  onSearchClick={handleSearchClick}
+                  selectionPromptError={selectionPromptError}
+                />
+                <RoomsSection
+                  roomCounts={roomCounts}
+                  nickname={roomNickname}
+                  onNicknameChange={handleNicknameChange}
+                  onEnterRoom={handleEnterRoom}
+                />
+                <HowItWorksSection />
+              </>
+            )}
+
+            {activeRoute?.id === "random-chat" && (
+              <RandomChatPage
+                selectedCountry={selectedCountry}
+                onSelectCountry={handleSelectCountry}
+                onSearchClick={handleSearchClick}
+                selectionPromptError={selectionPromptError}
+                onlineCount={session.onlineCount}
+                onNavigate={handleNavigatePublic}
+              />
+            )}
+
+            {activeRoute?.id === "rooms" && (
+              <RoomsPage
+                roomCounts={roomCounts}
+                nickname={roomNickname}
+                onNicknameChange={handleNicknameChange}
+                onEnterRoom={handleEnterRoom}
+                onNavigate={handleNavigatePublic}
+              />
+            )}
+
+            {activeRoute?.id === "saudi-chat" && (
+              <SaudiChatPage
+                roomCounts={roomCounts}
+                onStartCountryChat={startChatWithCountry}
+                onEnterRoom={handleEnterRoom}
+                onNavigate={handleNavigatePublic}
+              />
+            )}
+
+            {activeRoute?.id === "privacy" && (
+              <PrivacyPage
+                onOpenFeedback={handleOpenFeedback}
+                onNavigate={handleNavigatePublic}
+              />
+            )}
+
+            {!activeRoute && (
+              <NotFoundPage pathname={pathname} onNavigate={handleNavigatePublic} />
+            )}
           </main>
-          <Footer onOpenFeedback={handleOpenFeedback} />
+          <Footer onNavigate={handleNavigatePublic} onOpenFeedback={handleOpenFeedback} />
         </div>
       )}
 
@@ -325,11 +444,15 @@ function MainPlatform() {
         </div>
       )}
 
-      <FeedbackModal
-        isOpen={feedbackOpen}
-        onClose={() => setFeedbackOpen(false)}
-        onThreadEstablished={handleThreadEstablished}
-      />
+      {feedbackOpen && (
+        <Suspense fallback={null}>
+          <FeedbackModal
+            isOpen={feedbackOpen}
+            onClose={() => setFeedbackOpen(false)}
+            onThreadEstablished={handleThreadEstablished}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

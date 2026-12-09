@@ -1,6 +1,11 @@
 import React from "react";
 import { ArrowDownLeft, MessageSquareHeart, MessagesSquare } from "lucide-react";
-import { SODFA_BRAND_NAME, SODFA_LOGO_URL, SODFA_TAGLINE } from "../config/brand";
+import {
+  SODFA_BRAND_NAME,
+  SODFA_LOGO_PNG_384,
+  SODFA_LOGO_WEBP_384,
+  SODFA_TAGLINE,
+} from "../config/brand";
 
 interface HeroSectionProps {
   onStartClick: () => void;
@@ -89,11 +94,18 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         {/* Official Logo Visual Anchor + Prominent Direct Feedback Entry */}
         <div className="lg:col-span-5 flex flex-col items-center">
           <div className="w-full max-w-md sodfa-surface rounded-3xl border border-white/10 p-6 sm:p-8 flex flex-col items-center text-center">
-            <img
-              src={SODFA_LOGO_URL}
-              alt={SODFA_BRAND_NAME}
-              className="w-40 h-40 sm:w-48 sm:h-48 aspect-square object-contain bg-transparent mb-4"
-            />
+            <picture>
+              <source type="image/webp" srcSet={SODFA_LOGO_WEBP_384} />
+              <img
+                src={SODFA_LOGO_PNG_384}
+                alt="شعار منصة صُدفة للدردشة العربية العشوائية"
+                width={192}
+                height={192}
+                fetchPriority="high"
+                decoding="sync"
+                className="w-40 h-40 sm:w-48 sm:h-48 aspect-square object-contain bg-transparent mb-4"
+              />
+            </picture>
 
             <p className="text-sm text-[#cbbfe0] leading-relaxed mb-5 max-w-xs">
               منصة عربية تجمع بين التعارف العشوائي الفردي وغرف الدردشة العامة في مكان واحد.

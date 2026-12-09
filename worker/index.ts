@@ -1,5 +1,18 @@
 import { DurableObject } from "cloudflare:workers";
 import { isValidChatRoomId } from "../shared/rooms";
+import {
+  buildAdminSsrHtml,
+  buildNotFoundHtml,
+  buildRobotsTxt,
+  buildSitemapXml,
+  CANONICAL_ORIGIN,
+  getPublicRouteByPath,
+  isAdminPath,
+  isKnownAppRoute,
+  normalizePathname,
+  PRIMARY_HOST,
+  WORKER_DEV_HOST,
+} from "../shared/seo";
 import { AdminInbox } from "./adminInboxDo";
 import { ChatRoom } from "./chatRoomDo";
 import { RoomDirectory } from "./roomDirectoryDo";
@@ -20,13 +33,124 @@ interface SocketAttachment {
   peerId: string | null;
 }
 
+interface HtmlMetaInjection {
+  title: string;
+  description: string;
+  robots: string;
+  canonicalUrl: string;
+  ssrHtml: string;
+  jsonLd: Record<string, unknown> | null;
+}
+
+async function fetchBaseHtmlTemplate(request: Request, env: Env, origin: string): Promise<Response> {
+  const candidates = [new URL("/index.html", origin).toString(), new URL("/", origin).toString()];
+  for (const target of candidates) {
+    const res = await env.ASSETS.fetch(
+      new Request(target, {
+        method: "GET",
+        headers: new Headers({
+          Accept: request.headers.get("Accept") || "text/html",
+        }),
+      })
+    );
+    const contentType = res.headers.get("Content-Type") || "";
+    if (res.ok && contentType.includes("text/html")) {
+      return res;
+    }
+  }
+  return new Response("<!doctype html><html><head><title>صُدفة</title></head><body><div id=\"root\"></div></body></html>", {
+    status: 200,
+    headers: { "Content-Type": "text/html; charset=utf-8" },
+  });
+}
+
+function renderSeoHtmlResponse(
+  baseResponse: Response,
+  meta: HtmlMetaInjection,
+  extraHeaders: Record<string, string>
+): Response {
+  const rewriter = new HTMLRewriter()
+    .on("title", {
+      element(el) {
+        el.setInnerContent(meta.title);
+      },
+    })
+    .on('meta[name="description"]', {
+      element(el) {
+        el.setAttribute("content", meta.description);
+      },
+    })
+    .on('meta[name="robots"]', {
+      element(el) {
+        el.setAttribute("content", meta.robots);
+      },
+    })
+    .on('link[rel="canonical"]', {
+      element(el) {
+        el.setAttribute("href", meta.canonicalUrl);
+      },
+    })
+    .on('meta[property="og:title"]', {
+      element(el) {
+        el.setAttribute("content", meta.title);
+      },
+    })
+    .on('meta[property="og:description"]', {
+      element(el) {
+        el.setAttribute("content", meta.description);
+      },
+    })
+    .on('meta[property="og:url"]', {
+      element(el) {
+        el.setAttribute("content", meta.canonicalUrl);
+      },
+    })
+    .on('meta[name="twitter:title"]', {
+      element(el) {
+        el.setAttribute("content", meta.title);
+      },
+    })
+    .on('meta[name="twitter:description"]', {
+      element(el) {
+        el.setAttribute("content", meta.description);
+      },
+    })
+    .on("head", {
+      element(el) {
+        if (meta.jsonLd) {
+          const safeJson = JSON.stringify(meta.jsonLd).replace(/</g, "\\u003c");
+          el.append(`<script type="application/ld+json">${safeJson}</script>`, { html: true });
+        }
+      },
+    })
+    .on("div#root", {
+      element(el) {
+        el.setInnerContent(meta.ssrHtml, { html: true });
+      },
+    });
+
+  const transformed = rewriter.transform(baseResponse);
+  const headers = new Headers(transformed.headers);
+  headers.set("Content-Type", "text/html; charset=utf-8");
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.delete("Content-Length");
+  for (const [k, v] of Object.entries(extraHeaders)) {
+    headers.set(k, v);
+  }
+  return new Response(transformed.body, {
+    status: 200,
+    headers,
+  });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const method = request.method.toUpperCase();
 
     // 1. Existing 1-on-1 Random Chat WebSocket (Matchmaker — completely isolated)
     if (url.pathname === "/ws") {
-      if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      if (method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
         return new Response("WebSocket upgrade required", { status: 426 });
       }
       if (!sameOrigin(request)) return new Response("Origin not allowed", { status: 403 });
@@ -44,14 +168,14 @@ export default {
     }
 
     // 2. Public Chat Rooms Stats & WebSockets (isolated from Matchmaker)
-    if (url.pathname === "/api/rooms/stats" && request.method === "GET") {
+    if (url.pathname === "/api/rooms/stats" && method === "GET") {
       const id = env.ROOM_DIRECTORY.idFromName("global-rooms");
       return env.ROOM_DIRECTORY.get(id).fetch(request);
     }
 
     const roomWsMatch = url.pathname.match(/^\/ws\/room\/([a-z0-9-]+)$/);
     if (roomWsMatch) {
-      if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      if (method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
         return new Response("WebSocket upgrade required", { status: 426 });
       }
       if (!sameOrigin(request)) return new Response("Origin not allowed", { status: 403 });
@@ -93,7 +217,146 @@ export default {
       return env.ADMIN_INBOX.get(id).fetch(request);
     }
 
-    return env.ASSETS.fetch(request);
+    // Reject unknown /api/* or /ws/* endpoints with clean non-HTML responses
+    if (url.pathname.startsWith("/api/")) {
+      return jsonResponse({ ok: false, error: "not_found" }, 404);
+    }
+    if (url.pathname.startsWith("/ws/")) {
+      return new Response("Not found", { status: 404 });
+    }
+
+    const hostname = url.hostname.toLowerCase();
+    const isWorkerDevHost = hostname === WORKER_DEV_HOST || hostname.endsWith(".workers.dev");
+    const isWwwPrimary = hostname === `www.${PRIMARY_HOST}`;
+
+    // 4. Crawlers & Sitemap (real text/plain & application/xml, never HTML fallback)
+    if ((method === "GET" || method === "HEAD") && url.pathname === "/robots.txt") {
+      const headers = new Headers({
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "public, max-age=3600, must-revalidate",
+        "X-Content-Type-Options": "nosniff",
+      });
+      if (isWorkerDevHost || isWwwPrimary) {
+        headers.set("X-Robots-Tag", "noindex, nofollow");
+      }
+      return new Response(buildRobotsTxt(), { status: 200, headers });
+    }
+
+    if ((method === "GET" || method === "HEAD") && url.pathname === "/sitemap.xml") {
+      const headers = new Headers({
+        "Content-Type": "application/xml; charset=utf-8",
+        "Cache-Control": "public, max-age=3600, must-revalidate",
+        "X-Content-Type-Options": "nosniff",
+      });
+      if (isWorkerDevHost || isWwwPrimary) {
+        headers.set("X-Robots-Tag", "noindex, nofollow");
+      }
+      return new Response(buildSitemapXml(), { status: 200, headers });
+    }
+
+    // 5. Canonicalize /index.html and valid app routes (trailing slash + host deduplication)
+    if (method === "GET" || method === "HEAD") {
+      if (url.pathname === "/index.html") {
+        const destOrigin = isWorkerDevHost || isWwwPrimary ? CANONICAL_ORIGIN : url.origin;
+        const headers = new Headers({
+          Location: `${destOrigin}/${url.search}`,
+          "Cache-Control": "public, max-age=300",
+        });
+        if (isWorkerDevHost) headers.set("X-Robots-Tag", "noindex, nofollow");
+        return new Response(null, { status: 301, headers });
+      }
+
+      const normalized = normalizePathname(url.pathname);
+      if (isKnownAppRoute(normalized)) {
+        // Prevent competing duplicate hostnames (workers.dev & www) from indexing separately
+        if (isWorkerDevHost || isWwwPrimary) {
+          const headers = new Headers({
+            Location: `${CANONICAL_ORIGIN}${normalized}${url.search}`,
+            "X-Robots-Tag": "noindex, nofollow",
+            "Cache-Control": "public, max-age=300",
+          });
+          return new Response(null, { status: 301, headers });
+        }
+
+        // Normalize trailing slash on known routes in a single 301 hop
+        if (url.pathname !== "/" && url.pathname.endsWith("/")) {
+          return new Response(null, {
+            status: 301,
+            headers: {
+              Location: `${url.origin}${normalized}${url.search}`,
+              "Cache-Control": "public, max-age=3600",
+            },
+          });
+        }
+
+        // Serve /admin with strict noindex + no-store while keeping AdminPortal & auth intact
+        if (isAdminPath(normalized)) {
+          const baseRes = await fetchBaseHtmlTemplate(request, env, url.origin);
+          return renderSeoHtmlResponse(
+            baseRes,
+            {
+              title: "بوابة إدارة صُدفة",
+              description: "بوابة إدارة منصة صُدفة — يتطلب الوصول تسجيل دخول المدير المصرح له.",
+              robots: "noindex, nofollow, noarchive",
+              canonicalUrl: `${CANONICAL_ORIGIN}/admin`,
+              ssrHtml: buildAdminSsrHtml(),
+              jsonLd: null,
+            },
+            {
+              "X-Robots-Tag": "noindex, nofollow, noarchive",
+              "Cache-Control": "private, no-store",
+              "Referrer-Policy": "no-referrer",
+            }
+          );
+        }
+
+        // Serve public indexable routes with unique metadata, canonical, JSON-LD, and semantic SSR HTML
+        const publicRoute = getPublicRouteByPath(normalized);
+        if (publicRoute) {
+          const baseRes = await fetchBaseHtmlTemplate(request, env, url.origin);
+          return renderSeoHtmlResponse(
+            baseRes,
+            {
+              title: publicRoute.title,
+              description: publicRoute.description,
+              robots: "index, follow, max-image-preview:large",
+              canonicalUrl: `${CANONICAL_ORIGIN}${publicRoute.path}`,
+              ssrHtml: publicRoute.ssrHtml,
+              jsonLd: publicRoute.jsonLd,
+            },
+            {
+              "Cache-Control": "public, max-age=0, must-revalidate",
+              "Referrer-Policy": "strict-origin-when-cross-origin",
+            }
+          );
+        }
+      }
+    }
+
+    // 6. Serve real static assets (and Vite dev modules) or return genuine HTTP 404
+    const assetRes = await env.ASSETS.fetch(request);
+    if (assetRes.status !== 404) {
+      if (url.pathname.startsWith("/assets/sodfa-logo")) {
+        const headers = new Headers(assetRes.headers);
+        headers.set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+        return new Response(assetRes.body, {
+          status: assetRes.status,
+          statusText: assetRes.statusText,
+          headers,
+        });
+      }
+      return assetRes;
+    }
+
+    return new Response(buildNotFoundHtml(url.pathname), {
+      status: 404,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "X-Robots-Tag": "noindex, nofollow",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
   },
 };
 
