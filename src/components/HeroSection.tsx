@@ -1,58 +1,118 @@
 import React from "react";
-import { ArrowDownLeft, ShieldCheck } from "lucide-react";
+import { ArrowDownLeft, MessageSquareHeart, MessagesSquare } from "lucide-react";
+import { SODFA_BRAND_NAME, SODFA_LOGO_URL, SODFA_TAGLINE } from "../config/brand";
 
 interface HeroSectionProps {
   onStartClick: () => void;
+  onRoomsClick: () => void;
+  onOpenFeedback: () => void;
+  onlineCount: number | null;
+  totalRoomUsers: number;
+  unreadReplies: number;
 }
 
-export const HeroSection: React.FC<HeroSectionProps> = ({ onStartClick }) => {
+export const HeroSection: React.FC<HeroSectionProps> = ({
+  onStartClick,
+  onRoomsClick,
+  onOpenFeedback,
+  onlineCount,
+  totalRoomUsers,
+  unreadReplies,
+}) => {
   return (
-    <section id="top" className="relative pt-14 pb-12 sm:pt-20 sm:pb-16 px-4 sm:px-6 overflow-hidden">
-      <div
-        className="pointer-events-none absolute inset-x-0 -top-24 mx-auto h-72 max-w-2xl rounded-full bg-[#d4af37]/10 blur-3xl"
-        aria-hidden="true"
-      />
+    <section
+      id="top"
+      className="relative pt-10 pb-12 sm:pt-16 sm:pb-16 px-4 sm:px-6 overflow-hidden"
+    >
+      <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+        {/* Main Editorial Proposition */}
+        <div className="lg:col-span-7 text-center lg:text-right">
+          <p className="text-xs sm:text-sm font-semibold text-[#f7c588] mb-3">
+            {SODFA_BRAND_NAME} · {SODFA_TAGLINE}
+          </p>
 
-      <div className="relative max-w-4xl mx-auto text-center">
-        <p className="text-xs sm:text-sm font-medium text-[#e8c96b] tracking-wide mb-4">
-          صُدفة · قد تبدأ أجمل الحكايات بلقاء عابر
-        </p>
-
-        <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.4rem] font-extrabold text-[#f5f2eb] leading-[1.22] text-balance mb-5">
-          لقاء جديد.. وحكاية قد تبدأ صدفة
-        </h1>
-
-        <p className="max-w-2xl mx-auto text-base sm:text-lg text-[#b4b8c5] leading-[1.85] mb-9">
-          اكتشف أشخاصاً جدد من مختلف أنحاء الوطن العربي، وابدأ محادثة عفوية قد تتحول إلى ذكرى جميلة.
-        </p>
-
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 sm:gap-4 mb-10">
-          <button
-            type="button"
-            onClick={onStartClick}
-            className="w-full sm:w-auto min-h-[50px] px-8 py-3 rounded-xl bg-gradient-to-l from-[#e8c96b] to-[#d4af37] text-[#090b10] font-bold text-base inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer shadow-[0_10px_30px_rgba(212,175,55,0.22)]"
+          <h1
+            className="font-display font-extrabold text-[#fff5ee] leading-[1.2] text-balance mb-5"
+            style={{ fontSize: "clamp(2.15rem, 4.1vw, 3.55rem)" }}
           >
-            <span>ابدأ التعارف</span>
-            <ArrowDownLeft className="w-4 h-4" />
-          </button>
+            لقاء جديد.. وحكاية قد تبدأ صدفة
+          </h1>
 
-          <a
-            href="#how-it-works"
-            className="w-full sm:w-auto min-h-[50px] px-7 py-3 rounded-xl border border-white/15 bg-white/[0.03] text-[#f5f2eb] font-medium text-base inline-flex items-center justify-center hover:bg-white/[0.07] hover:border-[#d4af37]/40 transition-colors"
-          >
-            كيف تعمل صُدفة؟
-          </a>
+          <p className="max-w-2xl mx-auto lg:mx-0 text-base sm:text-lg text-[#cbbfe0] leading-[1.8] mb-7">
+            تواصل فوراً عبر محادثات نصية عشوائية حسب الدولة أو انضم إلى غرف الدردشة العربية
+            المباشرة — بدون تسجيل حساب أو حفظ لأي سجل.
+          </p>
+
+          <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3 mb-7">
+            <button
+              type="button"
+              onClick={onStartClick}
+              className="w-full sm:w-auto min-h-[50px] px-8 py-3 rounded-xl sodfa-cta-gradient text-white font-bold text-base inline-flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0 shadow-[0_12px_30px_rgba(236,29,110,0.3)]"
+            >
+              <span>ابدأ التعارف</span>
+              <ArrowDownLeft className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onRoomsClick}
+              className="w-full sm:w-auto min-h-[50px] px-7 py-3 rounded-xl border border-white/15 bg-white/[0.04] text-[#fff5ee] font-semibold text-base inline-flex items-center justify-center gap-2 hover:bg-white/[0.08] hover:border-[#ec1d6e]/45 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <MessagesSquare className="w-4 h-4 text-[#f7c588]" />
+              <span>غرف الدردشة</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-3 gap-y-2 text-xs sm:text-sm text-[#8f82a8]">
+            <span>دون تسجيل أو حسابات</span>
+            <span aria-hidden="true">·</span>
+            <span>محادثات فورية لا تُحفظ</span>
+            {onlineCount !== null && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-[#f7c588] tabular-nums">
+                  {onlineCount.toLocaleString("ar")} في التعارف الآن
+                </span>
+              </>
+            )}
+            {totalRoomUsers > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-[#cbbfe0] tabular-nums">
+                  {totalRoomUsers.toLocaleString("ar")} في الغرف العامة
+                </span>
+              </>
+            )}
+          </div>
         </div>
 
-        <div className="inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs sm:text-sm text-[#7c8294]">
-          <span className="inline-flex items-center gap-1.5 text-[#b4b8c5]">
-            <ShieldCheck className="w-4 h-4 text-[#d4af37]" />
-            دون تسجيل أو حسابات
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>محادثات نصية فورية</span>
-          <span aria-hidden="true">·</span>
-          <span>لا تُحفظ الرسائل في أي سجل</span>
+        {/* Official Logo Visual Anchor + Prominent Direct Feedback Entry */}
+        <div className="lg:col-span-5 flex flex-col items-center">
+          <div className="w-full max-w-md sodfa-surface rounded-3xl border border-white/10 p-6 sm:p-8 flex flex-col items-center text-center">
+            <img
+              src={SODFA_LOGO_URL}
+              alt={SODFA_BRAND_NAME}
+              className="w-40 h-40 sm:w-48 sm:h-48 aspect-square object-contain bg-transparent mb-4"
+            />
+
+            <p className="text-sm text-[#cbbfe0] leading-relaxed mb-5 max-w-xs">
+              منصة عربية تجمع بين التعارف العشوائي الفردي وغرف الدردشة العامة في مكان واحد.
+            </p>
+
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              className="w-full min-h-[46px] px-5 py-2.5 rounded-xl border border-[#ec1d6e]/40 bg-[#ec1d6e]/10 text-[#fff5ee] font-semibold text-sm inline-flex items-center justify-center gap-2 hover:bg-[#ec1d6e]/20 hover:border-[#ec1d6e]/65 transition-colors cursor-pointer"
+            >
+              <MessageSquareHeart className="w-4 h-4 text-[#ec1d6e] shrink-0" />
+              <span className="truncate">اقتراحاتكم – تواصل مع إدارة صُدفة</span>
+              {unreadReplies > 0 && (
+                <span className="text-xs font-bold text-[#f7c588] tabular-nums shrink-0">
+                  ({unreadReplies} جديد)
+                </span>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </section>

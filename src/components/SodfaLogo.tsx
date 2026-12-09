@@ -1,47 +1,50 @@
 import React from "react";
+import { SODFA_BRAND_NAME, SODFA_LOGO_URL } from "../config/brand";
 
 interface SodfaLogoProps {
-  size?: "sm" | "md" | "lg";
-  showTagline?: boolean;
+  size?: "sm" | "md" | "lg" | "hero";
+  showWordmark?: boolean;
+  className?: string;
 }
 
-export const SodfaLogo: React.FC<SodfaLogoProps> = ({ size = "md", showTagline = false }) => {
-  const iconBoxClass =
-    size === "sm" ? "w-8 h-8" : size === "lg" ? "w-14 h-14" : "w-10 h-10";
-  const titleClass =
+export const SodfaLogo: React.FC<SodfaLogoProps> = ({
+  size = "md",
+  showWordmark = true,
+  className = "",
+}) => {
+  const imageSizeClass =
     size === "sm"
-      ? "text-lg font-bold"
+      ? "w-9 h-9"
+      : size === "lg"
+      ? "w-16 h-16"
+      : size === "hero"
+      ? "w-28 h-28 sm:w-32 sm:h-32"
+      : "w-11 h-11";
+
+  const wordmarkClass =
+    size === "sm"
+      ? "text-lg font-extrabold"
       : size === "lg"
       ? "text-2xl font-extrabold"
-      : "text-xl font-bold";
+      : size === "hero"
+      ? "text-3xl font-extrabold"
+      : "text-xl font-extrabold";
 
   return (
-    <div className="inline-flex items-center gap-3 select-none">
-      <div
-        className={`${iconBoxClass} shrink-0 rounded-xl bg-gradient-to-br from-[#1b2030] to-[#0d1018] border border-[#d4af37]/35 shadow-sm flex items-center justify-center`}
-        aria-hidden="true"
-      >
-        <svg viewBox="0 0 40 40" className="w-[66%] h-[66%]">
-          <path
-            d="M20 7C27.2 7 33 12.2 33 18.7c0 6.5-5.8 11.7-13 11.7-2 0-3.9-.4-5.6-1.2L8 32l2.2-5.4C8.8 24.4 7 21.7 7 18.7 7 12.2 12.8 7 20 7z"
-            fill="none"
-            stroke="#e8c96b"
-            strokeWidth="2.3"
-            strokeLinejoin="round"
-          />
-          <circle cx="20" cy="18.7" r="3" fill="#d4af37" />
-        </svg>
-      </div>
-      <div className="flex flex-col">
-        <span className={`font-display tracking-tight text-[#f5f2eb] leading-none ${titleClass}`}>
-          صُدفة
+    <span className={`inline-flex items-center gap-2.5 select-none shrink-0 ${className}`}>
+      <img
+        src={SODFA_LOGO_URL}
+        alt={SODFA_BRAND_NAME}
+        className={`${imageSizeClass} aspect-square object-contain shrink-0 bg-transparent`}
+        decoding="async"
+      />
+      {showWordmark && (
+        <span
+          className={`font-display tracking-tight text-[#fff5ee] leading-none whitespace-nowrap ${wordmarkClass}`}
+        >
+          {SODFA_BRAND_NAME}
         </span>
-        {showTagline && (
-          <span className="mt-1 text-xs text-[#b4b8c5] leading-none hidden sm:block">
-            قد تبدأ أجمل الحكايات بلقاء عابر
-          </span>
-        )}
-      </div>
-    </div>
+      )}
+    </span>
   );
 };

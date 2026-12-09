@@ -1,36 +1,36 @@
 import React from "react";
-import { Lock, MessageSquareText, RefreshCw, Shield } from "lucide-react";
+import { Lock, MessageSquareText, Shield } from "lucide-react";
 
 const STEPS = [
   {
-    number: "٠١",
-    title: "اختر الدولة",
-    description: "حدد الدولة العربية التي تفضلها من بين ٢٢ دولة عربية بوضوح وسهولة.",
+    number: "01",
+    title: "اختر الدولة أو الغرفة",
+    description: "حدد دولتك لبدء تعارف عشوائي فردي، أو اختر إحدى غرف الدردشة العامة.",
   },
   {
-    number: "٠٢",
-    title: "ابحث عن شخص جديد",
-    description: "اضغط على «ابحث عن شخص» ليبدأ الاتصال الفوري بخادم المطابقة دون خطوات إضافية.",
+    number: "02",
+    title: "اتصال فوري ومباشر",
+    description: "يبدأ الاتصال مباشرة بخادم صُدفة عبر قناة WebSocket سريعة دون تسجيل.",
   },
   {
-    number: "٠٣",
-    title: "ابدأ المحادثة",
-    description: "تحدث بعفوية عبر رسائل نصية فورية دون الحاجة إلى اسم أو حساب شخصي.",
+    number: "03",
+    title: "حوار نصي لحظي",
+    description: "تحدث بعفوية مع الطرف الآخر أو مع المشاركين داخل الغرف في الوقت الفعلي.",
   },
   {
-    number: "٠٤",
-    title: "انتقل في أي وقت",
-    description: "يمكنك الانتقال إلى شخص آخر أو إنهاء المحادثة متى شئت بضغطة زر واحدة.",
+    number: "04",
+    title: "حرية كاملة في التحكم",
+    description: "يمكنك الانتقال إلى شخص آخر أو مغادرة الغرفة أو إنهاء الجلسة بضغطة واحدة.",
   },
 ];
 
 export const HowItWorksSection: React.FC = () => {
   return (
-    <div className="px-4 sm:px-6 pb-20 space-y-16">
+    <div className="px-4 sm:px-6 pb-16 space-y-12">
       <section id="how-it-works" className="max-w-6xl mx-auto">
-        <div className="mb-8">
-          <p className="text-xs font-semibold text-[#e8c96b] mb-2">تجربة سلسة من الخطوة الأولى</p>
-          <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#f5f2eb]">
+        <div className="mb-7">
+          <p className="text-xs font-semibold text-[#f7c588] mb-2">تجربة سلسة من الخطوة الأولى</p>
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#fff5ee]">
             كيف تعمل صُدفة؟
           </h2>
         </div>
@@ -39,16 +39,16 @@ export const HowItWorksSection: React.FC = () => {
           {STEPS.map((step) => (
             <div
               key={step.number}
-              className="sodfa-glass rounded-2xl border border-white/8 p-6 flex flex-col justify-between"
+              className="sodfa-surface rounded-2xl border border-white/10 p-6 flex flex-col justify-between"
             >
               <div>
-                <span className="inline-block font-display text-2xl font-extrabold text-[#d4af37] mb-4 tabular-nums">
-                  {step.number}
+                <span className="inline-block font-display text-2xl font-extrabold text-[#ec1d6e] mb-3 tabular-nums">
+                  {step.number}.
                 </span>
-                <h3 className="font-display text-lg font-bold text-[#f5f2eb] mb-2">
+                <h3 className="font-display text-lg font-bold text-[#fff5ee] mb-2">
                   {step.title}
                 </h3>
-                <p className="text-sm text-[#b4b8c5] leading-relaxed m-0">
+                <p className="text-sm text-[#cbbfe0] leading-relaxed m-0">
                   {step.description}
                 </p>
               </div>
@@ -58,48 +58,45 @@ export const HowItWorksSection: React.FC = () => {
       </section>
 
       <section id="privacy" className="max-w-6xl mx-auto">
-        <div className="sodfa-glass rounded-3xl border border-white/10 p-6 sm:p-8 lg:p-10 grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
+        <div className="sodfa-surface rounded-3xl border border-white/10 p-6 sm:p-8 lg:p-10 grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
           <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-[#d4af37]/12 border border-[#d4af37]/25 flex items-center justify-center shrink-0">
-              <Lock className="w-5 h-5 text-[#e8c96b]" />
+            <div className="w-10 h-10 rounded-xl bg-[#ec1d6e]/14 border border-[#ec1d6e]/30 flex items-center justify-center shrink-0">
+              <Lock className="w-5 h-5 text-[#ec1d6e]" />
             </div>
             <div>
-              <h3 className="font-display text-base font-bold text-[#f5f2eb] mb-1.5">
+              <h3 className="font-display text-base font-bold text-[#fff5ee] mb-1.5">
                 دخول مباشر دون تسجيل
               </h3>
-              <p className="text-sm text-[#b4b8c5] leading-relaxed m-0">
-                لا نطلب بريداً إلكترونياً أو رقم هاتف أو إنشاء حساب؛ ابدأ المحادثة مباشرة مع الحفاظ على خصوصيتك.
+              <p className="text-sm text-[#cbbfe0] leading-relaxed m-0">
+                لا نطلب بريداً إلكترونياً أو رقم هاتف أو إنشاء حساب؛ ابدأ المحادثة مباشرة.
               </p>
             </div>
           </div>
 
           <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-[#d4af37]/12 border border-[#d4af37]/25 flex items-center justify-center shrink-0">
-              <MessageSquareText className="w-5 h-5 text-[#e8c96b]" />
+            <div className="w-10 h-10 rounded-xl bg-[#7c2ae8]/16 border border-[#7c2ae8]/35 flex items-center justify-center shrink-0">
+              <MessageSquareText className="w-5 h-5 text-[#c084fc]" />
             </div>
             <div>
-              <h3 className="font-display text-base font-bold text-[#f5f2eb] mb-1.5">
-                رسائل نصية لا تُحفظ
+              <h3 className="font-display text-base font-bold text-[#fff5ee] mb-1.5">
+                رسائل التعارف لا تُحفظ
               </h3>
-              <p className="text-sm text-[#b4b8c5] leading-relaxed m-0">
-                تنتقل الرسائل لحظياً عبر الاتصال المباشر وتُمحى فور انتهاء الجلسة دون أرشيف أو سجل دائم.
+              <p className="text-sm text-[#cbbfe0] leading-relaxed m-0">
+                تنتقل رسائل التعارف العشوائي لحظياً عبر الاتصال المباشر وتُمحى فور انتهاء الجلسة.
               </p>
             </div>
           </div>
 
           <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-[#d4af37]/12 border border-[#d4af37]/25 flex items-center justify-center shrink-0">
-              <div className="relative flex items-center justify-center">
-                <Shield className="w-5 h-5 text-[#e8c96b]" />
-                <RefreshCw className="w-2.5 h-2.5 text-[#090b10] absolute" />
-              </div>
+            <div className="w-10 h-10 rounded-xl bg-[#f7c588]/14 border border-[#f7c588]/30 flex items-center justify-center shrink-0">
+              <Shield className="w-5 h-5 text-[#f7c588]" />
             </div>
             <div>
-              <h3 className="font-display text-base font-bold text-[#f5f2eb] mb-1.5">
-                حوار آمن وتحكم فوري
+              <h3 className="font-display text-base font-bold text-[#fff5ee] mb-1.5">
+                حماية ضد الإغراق وتحكم فوري
               </h3>
-              <p className="text-sm text-[#b4b8c5] leading-relaxed m-0">
-                اتصال مباشر محمي عبر الخادم مع إمكانية إنهاء المحادثة أو الانتقال إلى شخص آخر في أي وقت.
+              <p className="text-sm text-[#cbbfe0] leading-relaxed m-0">
+                قيود ذكية ضد الإغراق في الغرف العامة مع حرية إنهاء المحادثة أو الانتقال في أي لحظة.
               </p>
             </div>
           </div>
