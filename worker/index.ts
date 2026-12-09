@@ -1,4 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
+import { isValidChatRoomId } from "../shared/rooms";
+import { AdminInbox } from "./adminInboxDo";
+import { ChatRoom } from "./chatRoomDo";
+import { RoomDirectory } from "./roomDirectoryDo";
+import { jsonResponse, sameOrigin } from "./security";
+
+export { AdminInbox, ChatRoom, RoomDirectory };
 
 const ALLOWED_COUNTRIES = new Set([
   "DZ", "BH", "KM", "DJ", "EG", "IQ", "JO", "KW", "LB", "LY", "MR",
@@ -13,15 +20,11 @@ interface SocketAttachment {
   peerId: string | null;
 }
 
-function sameOrigin(request: Request): boolean {
-  const origin = request.headers.get("Origin");
-  return !origin || origin === new URL(request.url).origin;
-}
-
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
+    // 1. Existing 1-on-1 Random Chat WebSocket (Matchmaker — completely isolated)
     if (url.pathname === "/ws") {
       if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
         return new Response("WebSocket upgrade required", { status: 426 });
@@ -38,6 +41,56 @@ export default {
       const internalRequest = new Request(request, { headers });
       const id = env.MATCHMAKER.idFromName("global-lobby");
       return env.MATCHMAKER.get(id).fetch(internalRequest);
+    }
+
+    // 2. Public Chat Rooms Stats & WebSockets (isolated from Matchmaker)
+    if (url.pathname === "/api/rooms/stats" && request.method === "GET") {
+      const id = env.ROOM_DIRECTORY.idFromName("global-rooms");
+      return env.ROOM_DIRECTORY.get(id).fetch(request);
+    }
+
+    const roomWsMatch = url.pathname.match(/^\/ws\/room\/([a-z0-9-]+)$/);
+    if (roomWsMatch) {
+      if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+        return new Response("WebSocket upgrade required", { status: 426 });
+      }
+      if (!sameOrigin(request)) return new Response("Origin not allowed", { status: 403 });
+
+      const roomId = roomWsMatch[1];
+      if (!isValidChatRoomId(roomId)) {
+        return new Response("Unknown room", { status: 404 });
+      }
+
+      const clientId = (url.searchParams.get("clientId") || "").trim().slice(0, 64);
+      const nick = (url.searchParams.get("nick") || "").trim().slice(0, 24);
+      if (!clientId) {
+        return new Response("Missing client identifier", { status: 400 });
+      }
+
+      const headers = new Headers(request.headers);
+      headers.set("X-Sodfa-Room-Id", roomId);
+      headers.set("X-Sodfa-Client-Id", clientId);
+      headers.set("X-Sodfa-Nick", nick);
+      const internalRequest = new Request(request, { headers });
+      const id = env.CHAT_ROOM.idFromName(`room:${roomId}`);
+      return env.CHAT_ROOM.get(id).fetch(internalRequest);
+    }
+
+    // 3. Feedback & Admin Inbox APIs and Notification WebSockets
+    if (
+      url.pathname.startsWith("/api/feedback/") ||
+      url.pathname.startsWith("/api/admin/") ||
+      url.pathname === "/ws/inbox/user" ||
+      url.pathname === "/ws/inbox/admin"
+    ) {
+      if (!sameOrigin(request)) {
+        if (url.pathname.startsWith("/ws/")) {
+          return new Response("Origin not allowed", { status: 403 });
+        }
+        return jsonResponse({ ok: false, error: "origin_not_allowed" }, 403);
+      }
+      const id = env.ADMIN_INBOX.idFromName("global-inbox");
+      return env.ADMIN_INBOX.get(id).fetch(request);
     }
 
     return env.ASSETS.fetch(request);
