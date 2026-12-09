@@ -16,7 +16,7 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "latest",
+    "@cloudflare/vite-plugin": "1.72.1",
     "@cloudflare/workers-types": "latest",
     "@tailwindcss/vite": "^4.1.4",
     "@types/react": "^19.1.2",
