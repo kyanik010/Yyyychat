@@ -22,7 +22,7 @@ export interface UseChatSessionResult {
   peerCountry: ServerCountry | null;
   live: boolean;
   canReconnect: boolean;
-  connect: (ticket: string | null) => void;
+  connect: (country: string) => void;
   reconnect: () => void;
   sendMessage: (rawText: string) => boolean;
   notifyInput: (hasContent: boolean) => void;
@@ -42,7 +42,7 @@ export function useChatSession(): UseChatSessionResult {
   const [peerCountry, setPeerCountry] = useState<ServerCountry | null>(null);
 
   const socketRef = useRef<WebSocket | null>(null);
-  const ticketRef = useRef<string | null>(null);
+  const countryRef = useRef<string>("SA");
   const statusRef = useRef<ChatSocketStatus>("idle");
   const destroyedRef = useRef(false);
   const manualEndRef = useRef(false);
@@ -200,10 +200,10 @@ export function useChatSession(): UseChatSessionResult {
   );
 
   const connect = useCallback(
-    (ticket: string | null) => {
+    (country: string) => {
       if (destroyedRef.current) return;
       manualEndRef.current = false;
-      ticketRef.current = ticket;
+      countryRef.current = country.toUpperCase();
 
       closeCurrentSocket();
       clearTimers();
@@ -216,7 +216,7 @@ export function useChatSession(): UseChatSessionResult {
       setActionMode("idle");
       setHint("جاري الاتصال بالخادم...");
 
-      const wsUrl = buildWebSocketUrl(ticket);
+      const wsUrl = buildWebSocketUrl(countryRef.current);
       const socket = new WebSocket(wsUrl);
       socketRef.current = socket;
 
@@ -265,7 +265,7 @@ export function useChatSession(): UseChatSessionResult {
 
   const reconnect = useCallback(() => {
     setMessages([]);
-    connect(ticketRef.current);
+    connect(countryRef.current);
   }, [connect]);
 
   const sendMessage = useCallback(
