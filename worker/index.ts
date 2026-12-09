@@ -104,8 +104,11 @@ async function verifyTurnstile(token: string, request: Request, env: Env): Promi
       body: form,
     });
     if (!response.ok) return false;
-    const result = await response.json() as { success?: boolean; action?: string };
-    return result.success === true && result.action === "start_chat";
+    const result = await response.json() as { success?: boolean; action?: string; hostname?: string };
+    const expectedHost = new URL(request.url).hostname;
+    return result.success === true &&
+      result.action === "start_chat" &&
+      result.hostname === expectedHost;
   } catch {
     return false;
   }
