@@ -22,7 +22,7 @@ export interface UseChatSessionResult {
   peerCountry: ServerCountry | null;
   live: boolean;
   canReconnect: boolean;
-  connect: (ticket: string | null) => void;
+  connect: (countryCode: string) => void;
   reconnect: () => void;
   sendMessage: (rawText: string) => boolean;
   notifyInput: (hasContent: boolean) => void;
@@ -42,7 +42,7 @@ export function useChatSession(): UseChatSessionResult {
   const [peerCountry, setPeerCountry] = useState<ServerCountry | null>(null);
 
   const socketRef = useRef<WebSocket | null>(null);
-  const ticketRef = useRef<string | null>(null);
+  const countryRef = useRef<string | null>(null);
   const statusRef = useRef<ChatSocketStatus>("idle");
   const destroyedRef = useRef(false);
   const manualEndRef = useRef(false);
@@ -200,10 +200,13 @@ export function useChatSession(): UseChatSessionResult {
   );
 
   const connect = useCallback(
-    (ticket: string | null) => {
+    (countryCode: string) => {
       if (destroyedRef.current) return;
+      const normalizedCountry = countryCode.trim().toUpperCase();
+      if (!normalizedCountry) return;
+
       manualEndRef.current = false;
-      ticketRef.current = ticket;
+      countryRef.current = normalizedCountry;
 
       closeCurrentSocket();
       clearTimers();
@@ -216,7 +219,7 @@ export function useChatSession(): UseChatSessionResult {
       setActionMode("idle");
       setHint("جاري الاتصال بالخادم...");
 
-      const wsUrl = buildWebSocketUrl(ticket);
+      const wsUrl = buildWebSocketUrl(normalizedCountry);
       const socket = new WebSocket(wsUrl);
       socketRef.current = socket;
 
@@ -264,8 +267,9 @@ export function useChatSession(): UseChatSessionResult {
   );
 
   const reconnect = useCallback(() => {
+    if (!countryRef.current) return;
     setMessages([]);
-    connect(ticketRef.current);
+    connect(countryRef.current);
   }, [connect]);
 
   const sendMessage = useCallback(
@@ -347,8 +351,8 @@ export function useChatSession(): UseChatSessionResult {
     if (socket && socket.readyState === WebSocket.OPEN) {
       updateStatus("waiting");
       sendJson({ t: "next" });
-    } else {
-      connect(ticketRef.current);
+    } else if (countryRef.current) {
+      connect(countryRef.current);
     }
   }, [connect, hideTyping, sendJson, stopTypingPing, updateStatus]);
 

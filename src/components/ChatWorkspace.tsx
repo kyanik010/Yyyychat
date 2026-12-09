@@ -19,7 +19,6 @@ interface ChatWorkspaceProps {
   selectedCountry: ArabCountry | null;
   onEndChat: () => void;
   onHome: () => void;
-  onRequireVerify: () => void;
 }
 
 const SKIP_CONFIRM_TIMEOUT_MS = 3000;
@@ -29,7 +28,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   selectedCountry,
   onEndChat,
   onHome,
-  onRequireVerify,
 }) => {
   const [draft, setDraft] = useState("");
   const [confirmSkip, setConfirmSkip] = useState(false);
@@ -125,7 +123,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
       session.moveOn();
       return;
     }
-    onRequireVerify();
+    session.reconnect();
   };
 
   const statusMeta = useMemo(() => {

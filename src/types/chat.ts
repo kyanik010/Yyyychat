@@ -19,9 +19,7 @@ export type ChatSocketStatus =
   | "ended"
   | "closed";
 
-export type VerifyStatus = "idle" | "loading" | "ready" | "verifying" | "error";
-
-export type AppScreen = "landing" | "verify" | "chat" | "ended_by_user";
+export type AppScreen = "landing" | "chat" | "ended_by_user";
 
 export interface ChatMessage {
   id: number;

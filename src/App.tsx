@@ -6,7 +6,6 @@ import { Footer } from "./components/Footer";
 import { Header } from "./components/Header";
 import { HeroSection } from "./components/HeroSection";
 import { HowItWorksSection } from "./components/HowItWorksSection";
-import { VerifySearchModal } from "./components/VerifySearchModal";
 import { useChatSession } from "./hooks/useChatSession";
 import type { AppScreen, ArabCountry } from "./types/chat";
 
@@ -24,14 +23,22 @@ export function App() {
     }
   }, []);
 
+  const startChatWithCountry = useCallback(
+    (country: ArabCountry) => {
+      setSelectionPromptError(false);
+      setScreen("chat");
+      session.connect(country.code);
+    },
+    [session]
+  );
+
   const handleStartFromHeroOrHeader = useCallback(() => {
     if (selectedCountry) {
-      setSelectionPromptError(false);
-      setScreen("verify");
+      startChatWithCountry(selectedCountry);
       return;
     }
     scrollToCountries();
-  }, [selectedCountry, scrollToCountries]);
+  }, [selectedCountry, scrollToCountries, startChatWithCountry]);
 
   const handleSelectCountry = useCallback((country: ArabCountry) => {
     setSelectedCountry(country);
@@ -44,17 +51,8 @@ export function App() {
       scrollToCountries();
       return;
     }
-    setSelectionPromptError(false);
-    setScreen("verify");
-  }, [selectedCountry, scrollToCountries]);
-
-  const handleVerified = useCallback(
-    (ticket: string) => {
-      setScreen("chat");
-      session.connect(ticket);
-    },
-    [session]
-  );
+    startChatWithCountry(selectedCountry);
+  }, [selectedCountry, scrollToCountries, startChatWithCountry]);
 
   const handleEndChat = useCallback(() => {
     session.endChat();
@@ -66,20 +64,13 @@ export function App() {
     setScreen("landing");
   }, [session]);
 
-  const handleRequireVerify = useCallback(() => {
-    session.endChat();
-    setScreen("verify");
-  }, [session]);
-
-  if (screen === "verify") {
-    return (
-      <VerifySearchModal
-        selectedCountry={selectedCountry}
-        onVerified={handleVerified}
-        onBack={() => setScreen("landing")}
-      />
-    );
-  }
+  const handleStartNewChat = useCallback(() => {
+    if (selectedCountry) {
+      startChatWithCountry(selectedCountry);
+      return;
+    }
+    setScreen("landing");
+  }, [selectedCountry, startChatWithCountry]);
 
   if (screen === "chat") {
     return (
@@ -88,7 +79,6 @@ export function App() {
         selectedCountry={selectedCountry}
         onEndChat={handleEndChat}
         onHome={handleReturnHome}
-        onRequireVerify={handleRequireVerify}
       />
     );
   }
@@ -97,7 +87,7 @@ export function App() {
     return (
       <EndedSummaryScreen
         selectedCountry={selectedCountry}
-        onStartNew={() => setScreen("verify")}
+        onStartNew={handleStartNewChat}
         onHome={() => setScreen("landing")}
       />
     );
