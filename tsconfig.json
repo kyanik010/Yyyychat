@@ -16,5 +16,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "worker", "worker-configuration.d.ts"]
+  "include": ["src", "worker", "shared", "worker-configuration.d.ts"]
 }

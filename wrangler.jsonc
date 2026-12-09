@@ -13,6 +13,18 @@
       {
         "name": "MATCHMAKER",
         "class_name": "Matchmaker"
+      },
+      {
+        "name": "CHAT_ROOM",
+        "class_name": "ChatRoom"
+      },
+      {
+        "name": "ROOM_DIRECTORY",
+        "class_name": "RoomDirectory"
+      },
+      {
+        "name": "ADMIN_INBOX",
+        "class_name": "AdminInbox"
       }
     ]
   },
@@ -20,6 +32,10 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["Matchmaker"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["ChatRoom", "RoomDirectory", "AdminInbox"]
     }
   ],
   "observability": {
