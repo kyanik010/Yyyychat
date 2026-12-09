@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>TwoStrangers — anonymous text chat with a stranger</title>
+    <meta
+      name="description"
+      content="TwoStrangers connects you with one random stranger for an anonymous, text-only chat. No names, no sign-up, no history. Messages are relayed and never stored."
+    />
+    <meta name="theme-color" content="#fdf6e6" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%233b2b21'/><text x='16' y='22' font-family='Helvetica,Arial,sans-serif' font-size='15' font-weight='600' fill='%23fdf6e6' text-anchor='middle'>2S</text></svg>"
+    />
+    <link rel="preconnect" href="https://api.fontshare.com" crossorigin />
+    <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://api.fontshare.com/v2/css?f[]=satoshi@1&display=swap"
+    />
+    <script type="module" crossorigin src="/assets/index-DHtkZlnS.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-KptQPW7T.css">
+  </head>
+  <body>
+    <div id="app"></div>
+  <!-- Cloudflare Pages Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "f3812e1a5bf2468bbbfa40d990f99353"}'></script><!-- Cloudflare Pages Analytics --></body>
+</html>
