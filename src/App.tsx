@@ -85,6 +85,28 @@ interface MainPlatformProps {
   onNavigate: (path: string) => void;
 }
 
+const FEEDBACK_THREAD_FLAG_KEY = "sodfa_has_feedback_thread";
+
+function readLocalFeedbackFlag(): boolean {
+  try {
+    return localStorage.getItem(FEEDBACK_THREAD_FLAG_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeLocalFeedbackFlag(active: boolean): void {
+  try {
+    if (active) {
+      localStorage.setItem(FEEDBACK_THREAD_FLAG_KEY, "1");
+    } else {
+      localStorage.removeItem(FEEDBACK_THREAD_FLAG_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function MainPlatform({ pathname, onNavigate }: MainPlatformProps) {
   const [showSplash, setShowSplash] = useState(() => {
     try {
@@ -109,6 +131,12 @@ function MainPlatform({ pathname, onNavigate }: MainPlatformProps) {
   const session = useChatSession();
   const roomSession = useRoomSession();
   const inboxWsRef = useRef<WebSocket | null>(null);
+  const roomStatsLoadedRef = useRef(false);
+  const roomStatsDirtyRef = useRef(false);
+
+  const activeRoute = getPublicRouteByPath(pathname);
+  const routeShowsRooms =
+    activeRoute?.id === "home" || activeRoute?.id === "rooms" || activeRoute?.id === "saudi-chat";
 
   const handleSplashComplete = useCallback(() => {
     setShowSplash(false);
@@ -119,50 +147,79 @@ function MainPlatform({ pathname, onNavigate }: MainPlatformProps) {
     }
   }, []);
 
-  const refreshRoomStats = useCallback(async () => {
-    try {
-      const res = await fetch("/api/rooms/stats", { cache: "no-store" });
-      const data = (await res.json()) as { ok?: boolean; counts?: Record<string, number> };
-      if (data.ok && data.counts) {
-        setRoomCounts(data.counts);
-      }
-    } catch {
-      // Ignore transient stats fetch errors
+  useEffect(() => {
+    if (screen !== "landing" || !routeShowsRooms) return;
+    if (roomStatsLoadedRef.current && !roomStatsDirtyRef.current) return;
+
+    const controller = new AbortController();
+    const delayMs = roomStatsDirtyRef.current ? 150 : 0;
+
+    const runFetch = () => {
+      fetch("/api/rooms/stats", {
+        cache: "no-store",
+        signal: controller.signal,
+      })
+        .then((res) => res.json() as Promise<{ ok?: boolean; counts?: Record<string, number> }>)
+        .then((data) => {
+          if (controller.signal.aborted) return;
+          if (data.ok && data.counts) {
+            setRoomCounts(data.counts);
+            roomStatsLoadedRef.current = true;
+            roomStatsDirtyRef.current = false;
+          }
+        })
+        .catch(() => {
+          // Ignore aborted or transient stats fetch errors
+        });
+    };
+
+    if (delayMs > 0) {
+      const timer = setTimeout(runFetch, delayMs);
+      return () => {
+        clearTimeout(timer);
+        controller.abort();
+      };
     }
-  }, []);
 
-  useEffect(() => {
-    if (screen !== "landing") return;
-    void refreshRoomStats();
-    const timer = setInterval(() => {
-      void refreshRoomStats();
-    }, 25_000);
-    return () => clearInterval(timer);
-  }, [screen, refreshRoomStats]);
+    runFetch();
+    return () => {
+      controller.abort();
+    };
+  }, [screen, routeShowsRooms]);
 
-  // Check if current visitor already has an active feedback thread
+  // Check active feedback thread ONLY if this browser previously established one
   useEffect(() => {
-    let cancelled = false;
-    fetch("/api/feedback/thread", { credentials: "include", cache: "no-store" })
+    if (!readLocalFeedbackFlag()) return;
+
+    const controller = new AbortController();
+    fetch("/api/feedback/thread", {
+      credentials: "include",
+      cache: "no-store",
+      signal: controller.signal,
+    })
       .then((res) => res.json() as Promise<{ ok?: boolean; hasThread?: boolean; unreadReplies?: number }>)
       .then((data) => {
-        if (cancelled || !data.ok) return;
+        if (controller.signal.aborted || !data.ok) return;
         if (data.hasThread) {
           setHasFeedbackThread(true);
           const count = typeof data.unreadReplies === "number" ? data.unreadReplies : 0;
           setUnreadReplies(count);
           if (count > 0) setReplyToastVisible(true);
+        } else {
+          writeLocalFeedbackFlag(false);
+          setHasFeedbackThread(false);
+          setUnreadReplies(0);
         }
       })
       .catch(() => {
-        // Ignore initial thread check error
+        // Ignore aborted or initial thread check errors
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, []);
 
-  // Real-time feedback reply notification WebSocket (active only when user has a thread)
+  // Real-time feedback reply notification WebSocket (active only when user has a thread; relies on DO Hibernation without pings)
   useEffect(() => {
     if (!hasFeedbackThread) return;
 
@@ -170,12 +227,6 @@ function MainPlatform({ pathname, onNavigate }: MainPlatformProps) {
     wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(wsUrl.toString());
     inboxWsRef.current = ws;
-
-    const ping = setInterval(() => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ t: "ping" }));
-      }
-    }, 25_000);
 
     ws.onmessage = (ev) => {
       if (typeof ev.data !== "string") return;
@@ -196,7 +247,6 @@ function MainPlatform({ pathname, onNavigate }: MainPlatformProps) {
     };
 
     return () => {
-      clearInterval(ping);
       ws.close();
       inboxWsRef.current = null;
     };
@@ -223,17 +273,13 @@ function MainPlatform({ pathname, onNavigate }: MainPlatformProps) {
   );
 
   const handleStartFromHeroOrHeader = useCallback(() => {
-    if (selectedCountry) {
-      startChatWithCountry(selectedCountry);
-      return;
-    }
     const el = document.getElementById("countries");
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
     onNavigate("/random-chat");
-  }, [selectedCountry, startChatWithCountry, onNavigate]);
+  }, [onNavigate]);
 
   const handleSelectCountry = useCallback((country: ArabCountry) => {
     setSelectedCountry(country);
@@ -269,6 +315,7 @@ function MainPlatform({ pathname, onNavigate }: MainPlatformProps) {
 
   const handleEnterRoom = useCallback(
     (room: ChatRoomDefinition) => {
+      roomStatsDirtyRef.current = true;
       roomSession.joinRoom(room, roomNickname);
       setScreen("room");
     },
@@ -277,9 +324,9 @@ function MainPlatform({ pathname, onNavigate }: MainPlatformProps) {
 
   const handleLeaveRoom = useCallback(() => {
     roomSession.leaveRoom();
+    roomStatsDirtyRef.current = true;
     setScreen("landing");
-    void refreshRoomStats();
-  }, [refreshRoomStats, roomSession]);
+  }, [roomSession]);
 
   const handleNicknameChange = useCallback((val: string) => {
     setRoomNickname(val);
@@ -292,6 +339,7 @@ function MainPlatform({ pathname, onNavigate }: MainPlatformProps) {
   }, []);
 
   const handleThreadEstablished = useCallback((unread: number) => {
+    writeLocalFeedbackFlag(true);
     setHasFeedbackThread(true);
     setUnreadReplies(unread);
   }, []);
@@ -303,8 +351,6 @@ function MainPlatform({ pathname, onNavigate }: MainPlatformProps) {
     },
     [onNavigate]
   );
-
-  const activeRoute = getPublicRouteByPath(pathname);
 
   return (
     <>

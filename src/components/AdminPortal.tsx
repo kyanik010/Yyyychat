@@ -131,22 +131,26 @@ export const AdminPortal: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    fetch("/api/admin/session", { credentials: "include", cache: "no-store" })
+    const controller = new AbortController();
+    fetch("/api/admin/session", {
+      credentials: "include",
+      cache: "no-store",
+      signal: controller.signal,
+    })
       .then((res) => res.json() as Promise<{ configured?: boolean; authenticated?: boolean }>)
       .then((data) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setConfigured(Boolean(data.configured));
         setAuthenticated(Boolean(data.authenticated));
       })
       .catch(() => {
-        if (!cancelled) setLoginError("تعذّر الاتصال بالخادم.");
+        if (!controller.signal.aborted) setLoginError("تعذّر الاتصال بالخادم.");
       })
       .finally(() => {
-        if (!cancelled) setChecking(false);
+        if (!controller.signal.aborted) setChecking(false);
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, []);
 
@@ -165,12 +169,6 @@ export const AdminPortal: React.FC = () => {
     wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(wsUrl.toString());
     wsRef.current = ws;
-
-    const pingTimer = setInterval(() => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ t: "ping" }));
-      }
-    }, 25_000);
 
     ws.onmessage = (ev) => {
       if (typeof ev.data !== "string") return;
@@ -207,7 +205,6 @@ export const AdminPortal: React.FC = () => {
     };
 
     return () => {
-      clearInterval(pingTimer);
       ws.close();
       wsRef.current = null;
     };

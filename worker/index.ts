@@ -26,11 +26,14 @@ const ALLOWED_COUNTRIES = new Set([
 ]);
 const MAX_MESSAGE_LENGTH = 1000;
 
+const QUEUE_COOLDOWN_MS = 700;
+
 interface SocketAttachment {
   id: string;
   country: string;
-  state: "waiting" | "matched" | "idle";
+  state: "waiting" | "matched" | "idle" | "closed";
   peerId: string | null;
+  lastQueueAt?: number;
 }
 
 interface HtmlMetaInjection {
@@ -361,12 +364,21 @@ export default {
 };
 
 export class Matchmaker extends DurableObject<Env> {
+  private static readonly ONLINE_BROADCAST_COOLDOWN_MS = 3000;
+  private lastBroadcastOnlineCount: number | null = null;
+  private lastBroadcastAt = 0;
+  private pendingOnlineAlarm = false;
+
   private attachment(socket: WebSocket): SocketAttachment | null {
     try {
       return socket.deserializeAttachment() as SocketAttachment;
     } catch {
       return null;
     }
+  }
+
+  private isSocketActive(socket: WebSocket): boolean {
+    return socket.readyState !== 2 && socket.readyState !== 3;
   }
 
   private send(socket: WebSocket, payload: Record<string, unknown>): void {
@@ -381,44 +393,127 @@ export class Matchmaker extends DurableObject<Env> {
     return this.ctx.getWebSockets();
   }
 
-  private broadcastOnline(): void {
-    const count = this.sockets().length;
-    for (const socket of this.sockets()) this.send(socket, { t: "online", count });
+  private activeSockets(excludeSocket?: WebSocket): WebSocket[] {
+    const active: WebSocket[] = [];
+    for (const socket of this.ctx.getWebSockets()) {
+      if (excludeSocket && socket === excludeSocket) continue;
+      if (!this.isSocketActive(socket)) continue;
+      active.push(socket);
+    }
+    return active;
+  }
+
+  private broadcastOnline(excludeSocket?: WebSocket, includeExcludedInCount = false): void {
+    const sockets = this.activeSockets(excludeSocket);
+    const count =
+      sockets.length + (includeExcludedInCount && excludeSocket && this.isSocketActive(excludeSocket) ? 1 : 0);
+    if (this.lastBroadcastOnlineCount === count) return;
+    if (sockets.length === 0) {
+      this.lastBroadcastOnlineCount = count;
+      return;
+    }
+
+    const now = Date.now();
+    if (now - this.lastBroadcastAt < Matchmaker.ONLINE_BROADCAST_COOLDOWN_MS) {
+      if (!this.pendingOnlineAlarm) {
+        this.pendingOnlineAlarm = true;
+        void this.ctx.storage.setAlarm(now + Matchmaker.ONLINE_BROADCAST_COOLDOWN_MS).catch(() => {
+          this.pendingOnlineAlarm = false;
+        });
+      }
+      return;
+    }
+
+    this.lastBroadcastOnlineCount = count;
+    this.lastBroadcastAt = now;
+    const serialized = JSON.stringify({ t: "online", count });
+    for (const socket of sockets) {
+      try {
+        socket.send(serialized);
+      } catch {
+        // Ignore closed sockets
+      }
+    }
+  }
+
+  async alarm(): Promise<void> {
+    this.pendingOnlineAlarm = false;
+    const sockets = this.activeSockets();
+    const count = sockets.length;
+    if (this.lastBroadcastOnlineCount === count) return;
+    this.lastBroadcastOnlineCount = count;
+    this.lastBroadcastAt = Date.now();
+    if (count === 0) return;
+
+    const serialized = JSON.stringify({ t: "online", count });
+    for (const socket of sockets) {
+      try {
+        socket.send(serialized);
+      } catch {
+        // Ignore closed sockets
+      }
+    }
   }
 
   private findPeer(peerId: string): WebSocket | undefined {
-    return this.sockets().find((socket) => this.attachment(socket)?.id === peerId);
+    const tagged = this.ctx.getWebSockets(`id:${peerId}`);
+    for (const socket of tagged) {
+      if (this.isSocketActive(socket)) return socket;
+    }
+    // Backward-compatible fallback for any pre-existing untagged sockets
+    return this.sockets().find(
+      (socket) => this.isSocketActive(socket) && this.attachment(socket)?.id === peerId
+    );
   }
 
-  private async queue(socket: WebSocket): Promise<void> {
+  private async queue(socket: WebSocket, queueTimestamp: number): Promise<void> {
     const current = this.attachment(socket);
-    if (!current) return;
+    if (!current || current.state === "closed") return;
 
-    const waitingPeer = this.sockets().find((candidate) => {
-      if (candidate === socket) return false;
+    const countryTagged = this.ctx.getWebSockets(`country:${current.country}`);
+    const candidates = countryTagged.length > 0 ? countryTagged : this.sockets();
+
+    let waitingPeer: WebSocket | undefined;
+    let peer: SocketAttachment | null = null;
+    for (const candidate of candidates) {
+      if (candidate === socket || !this.isSocketActive(candidate)) continue;
       const data = this.attachment(candidate);
-      return data?.state === "waiting" && data.country === current.country;
-    });
+      if (
+        data &&
+        data.state === "waiting" &&
+        data.country === current.country &&
+        data.id !== current.id
+      ) {
+        waitingPeer = candidate;
+        peer = data;
+        break;
+      }
+    }
 
-    if (!waitingPeer) {
-      socket.serializeAttachment({ ...current, state: "waiting", peerId: null } satisfies SocketAttachment);
+    if (!waitingPeer || !peer) {
+      socket.serializeAttachment({
+        ...current,
+        state: "waiting",
+        peerId: null,
+        lastQueueAt: queueTimestamp,
+      } satisfies SocketAttachment);
       this.send(socket, { t: "waiting" });
-      this.broadcastOnline();
       return;
     }
 
-    const peer = this.attachment(waitingPeer);
-    if (!peer) {
-      socket.serializeAttachment({ ...current, state: "waiting", peerId: null } satisfies SocketAttachment);
-      this.send(socket, { t: "waiting" });
-      return;
-    }
-
-    socket.serializeAttachment({ ...current, state: "matched", peerId: peer.id } satisfies SocketAttachment);
-    waitingPeer.serializeAttachment({ ...peer, state: "matched", peerId: current.id } satisfies SocketAttachment);
+    socket.serializeAttachment({
+      ...current,
+      state: "matched",
+      peerId: peer.id,
+      lastQueueAt: queueTimestamp,
+    } satisfies SocketAttachment);
+    waitingPeer.serializeAttachment({
+      ...peer,
+      state: "matched",
+      peerId: current.id,
+    } satisfies SocketAttachment);
     this.send(socket, { t: "matched", code: peer.country, name: peer.country });
     this.send(waitingPeer, { t: "matched", code: current.country, name: current.country });
-    this.broadcastOnline();
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -434,16 +529,21 @@ export class Matchmaker extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
+    const id = crypto.randomUUID();
     const attachment: SocketAttachment = {
-      id: crypto.randomUUID(),
+      id,
       country,
       state: "idle",
       peerId: null,
+      lastQueueAt: 0,
     };
     server.serializeAttachment(attachment);
-    this.ctx.acceptWebSocket(server);
+    this.ctx.acceptWebSocket(server, [`id:${id}`, `country:${country}`]);
+
+    const count = this.activeSockets().length;
     this.send(server, { t: "country", code: country, name: country });
-    this.send(server, { t: "online", count: this.sockets().length });
+    this.send(server, { t: "online", count });
+    this.broadcastOnline(server, true);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -457,21 +557,35 @@ export class Matchmaker extends DurableObject<Env> {
     }
 
     const current = this.attachment(socket);
-    if (!current) return;
+    if (!current || current.state === "closed") return;
 
     if (payload.t === "join" || payload.t === "next") {
+      if (payload.t === "join" && (current.state === "waiting" || current.state === "matched")) {
+        return;
+      }
+
+      const now = Date.now();
+      if (now - (current.lastQueueAt ?? 0) < QUEUE_COOLDOWN_MS) {
+        return;
+      }
+
       if (current.peerId) {
         const peerSocket = this.findPeer(current.peerId);
         if (peerSocket) {
           const peer = this.attachment(peerSocket);
-          if (peer) {
+          if (peer && peer.peerId === current.id) {
             peerSocket.serializeAttachment({ ...peer, state: "idle", peerId: null } satisfies SocketAttachment);
             this.send(peerSocket, { t: "peer-left" });
           }
         }
       }
-      socket.serializeAttachment({ ...current, state: "idle", peerId: null } satisfies SocketAttachment);
-      await this.queue(socket);
+      socket.serializeAttachment({
+        ...current,
+        state: "idle",
+        peerId: null,
+        lastQueueAt: now,
+      } satisfies SocketAttachment);
+      await this.queue(socket, now);
       return;
     }
 
@@ -501,16 +615,29 @@ export class Matchmaker extends DurableObject<Env> {
 
   private async handleDisconnect(socket: WebSocket): Promise<void> {
     const current = this.attachment(socket);
-    if (current?.peerId) {
+    if (!current || current.state === "closed") return;
+
+    if (current.peerId) {
       const peerSocket = this.findPeer(current.peerId);
       if (peerSocket) {
         const peer = this.attachment(peerSocket);
-        if (peer) {
+        if (peer && peer.peerId === current.id) {
           peerSocket.serializeAttachment({ ...peer, state: "idle", peerId: null } satisfies SocketAttachment);
           this.send(peerSocket, { t: "peer-left" });
         }
       }
     }
-    this.broadcastOnline();
+
+    try {
+      socket.serializeAttachment({
+        ...current,
+        state: "closed",
+        peerId: null,
+      } satisfies SocketAttachment);
+    } catch {
+      // Ignore closed socket serialization
+    }
+
+    this.broadcastOnline(socket, false);
   }
 }

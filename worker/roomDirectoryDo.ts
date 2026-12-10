@@ -37,6 +37,10 @@ export class RoomDirectory extends DurableObject<Env> {
         const body = (await request.json()) as { roomId?: unknown; count?: unknown };
         if (typeof body.roomId === "string" && isValidChatRoomId(body.roomId) && typeof body.count === "number") {
           const safeCount = Math.max(0, Math.floor(body.count));
+          const prevCount = this.counts.get(body.roomId);
+          if (prevCount === safeCount || (prevCount === undefined && safeCount === 0)) {
+            return jsonResponse({ ok: true, unchanged: true });
+          }
           this.counts.set(body.roomId, safeCount);
           this.ctx.storage.sql.exec(
             "INSERT INTO room_counts (room_id, online_count, updated_at) VALUES (?, ?, ?) ON CONFLICT(room_id) DO UPDATE SET online_count = excluded.online_count, updated_at = excluded.updated_at",

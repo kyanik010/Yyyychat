@@ -4,6 +4,7 @@ import { sanitizeSingleLine } from "./security";
 
 const MAX_ROOM_MESSAGE_LENGTH = 500;
 const MAX_HISTORY_MESSAGES = 60;
+const HISTORY_PRUNE_INTERVAL = 20;
 const RATE_WINDOW_MS = 6000;
 const RATE_MAX_MESSAGES = 5;
 const MIN_MESSAGE_INTERVAL_MS = 500;
@@ -28,6 +29,7 @@ interface RoomSocketAttachment {
 
 export class ChatRoom extends DurableObject<Env> {
   private schemaReady = false;
+  private lastSyncedCount: number | null = null;
 
   private ensureSchema(): void {
     if (this.schemaReady) return;
@@ -58,6 +60,10 @@ export class ChatRoom extends DurableObject<Env> {
     }
   }
 
+  private isSocketActive(socket: WebSocket): boolean {
+    return socket.readyState !== 2 && socket.readyState !== 3;
+  }
+
   private send(socket: WebSocket, payload: Record<string, unknown>): void {
     try {
       socket.send(JSON.stringify(payload));
@@ -66,9 +72,11 @@ export class ChatRoom extends DurableObject<Env> {
     }
   }
 
-  private broadcast(payload: Record<string, unknown>): void {
+  private broadcast(payload: Record<string, unknown>, excludeSocket?: WebSocket): void {
     const serialized = JSON.stringify(payload);
     for (const socket of this.ctx.getWebSockets()) {
+      if (excludeSocket && socket === excludeSocket) continue;
+      if (!this.isSocketActive(socket)) continue;
       try {
         socket.send(serialized);
       } catch {
@@ -81,6 +89,7 @@ export class ChatRoom extends DurableObject<Env> {
     const ids = new Set<string>();
     for (const socket of this.ctx.getWebSockets()) {
       if (excludeSocket && socket === excludeSocket) continue;
+      if (!this.isSocketActive(socket)) continue;
       const att = this.getAttachment(socket);
       if (att?.clientId) ids.add(att.clientId);
     }
@@ -90,6 +99,7 @@ export class ChatRoom extends DurableObject<Env> {
   private hasClientOtherSocket(clientId: string, excludeSocket: WebSocket): boolean {
     for (const socket of this.ctx.getWebSockets()) {
       if (socket === excludeSocket) continue;
+      if (!this.isSocketActive(socket)) continue;
       if (this.getAttachment(socket)?.clientId === clientId) return true;
     }
     return false;
@@ -97,6 +107,8 @@ export class ChatRoom extends DurableObject<Env> {
 
   private async syncDirectoryCount(roomId: string, count: number): Promise<void> {
     if (!isValidChatRoomId(roomId)) return;
+    if (this.lastSyncedCount === count) return;
+    this.lastSyncedCount = count;
     try {
       const id = this.env.ROOM_DIRECTORY.idFromName("global-rooms");
       await this.env.ROOM_DIRECTORY.get(id).fetch("https://internal/internal/rooms/update", {
@@ -209,20 +221,22 @@ export class ChatRoom extends DurableObject<Env> {
       history,
     });
 
-    this.broadcast({
-      t: "room:presence",
-      onlineCount,
-      event: wasAlreadyPresent
-        ? undefined
-        : { kind: "join", nick, timestamp: Date.now() },
-    });
+    if (!wasAlreadyPresent) {
+      this.broadcast(
+        {
+          t: "room:presence",
+          onlineCount,
+          event: { kind: "join", nick, timestamp: Date.now() },
+        },
+        server
+      );
+      this.ctx.waitUntil(this.syncDirectoryCount(roomId, onlineCount));
+    }
 
-    this.ctx.waitUntil(this.syncDirectoryCount(roomId, onlineCount));
     return new Response(null, { status: 101, webSocket: client });
   }
 
   async webSocketMessage(socket: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    this.ensureSchema();
     if (typeof raw !== "string" || raw.length > 4096) return;
 
     let payload: { t?: unknown; m?: unknown; nick?: unknown };
@@ -234,11 +248,6 @@ export class ChatRoom extends DurableObject<Env> {
 
     const att = this.getAttachment(socket);
     if (!att) return;
-
-    if (payload.t === "ping") {
-      this.send(socket, { t: "pong" });
-      return;
-    }
 
     if (payload.t === "room:nick" && typeof payload.nick === "string") {
       const cleanNick = sanitizeSingleLine(payload.nick, 24);
@@ -322,20 +331,25 @@ export class ChatRoom extends DurableObject<Env> {
         timestamp: now,
       };
 
-      this.ctx.storage.sql.exec(
-        "INSERT INTO room_messages (msg_id, sender_id, sender_nick, body, created_at) VALUES (?, ?, ?, ?, ?)",
-        message.id,
-        message.senderId,
-        message.senderNick,
-        message.text,
-        message.timestamp
-      );
-      this.ctx.storage.sql.exec(
-        `DELETE FROM room_messages WHERE seq NOT IN (
-          SELECT seq FROM room_messages ORDER BY seq DESC LIMIT ?
-        )`,
-        MAX_HISTORY_MESSAGES
-      );
+      const inserted = this.ctx.storage.sql
+        .exec<{ seq: number }>(
+          "INSERT INTO room_messages (msg_id, sender_id, sender_nick, body, created_at) VALUES (?, ?, ?, ?, ?) RETURNING seq",
+          message.id,
+          message.senderId,
+          message.senderNick,
+          message.text,
+          message.timestamp
+        )
+        .toArray()[0];
+
+      if (inserted && inserted.seq > MAX_HISTORY_MESSAGES && inserted.seq % HISTORY_PRUNE_INTERVAL === 0) {
+        this.ctx.storage.sql.exec(
+          `DELETE FROM room_messages WHERE seq < (
+            SELECT seq FROM room_messages ORDER BY seq DESC LIMIT 1 OFFSET ?
+          )`,
+          MAX_HISTORY_MESSAGES - 1
+        );
+      }
 
       this.broadcast({
         t: "room:msg",
@@ -353,23 +367,23 @@ export class ChatRoom extends DurableObject<Env> {
   }
 
   private async handleLeave(socket: WebSocket, wasReplaced: boolean): Promise<void> {
-    this.ensureSchema();
     const att = this.getAttachment(socket);
     if (!att) return;
 
+    const stillPresent = this.hasClientOtherSocket(att.clientId, socket);
+    if (wasReplaced || stillPresent) {
+      return;
+    }
+
     const onlineCount = this.countUniqueUsers(socket);
-    if (!wasReplaced && !this.hasClientOtherSocket(att.clientId, socket)) {
-      this.broadcast({
+    this.broadcast(
+      {
         t: "room:presence",
         onlineCount,
         event: { kind: "leave", nick: att.nick, timestamp: Date.now() },
-      });
-    } else {
-      this.broadcast({
-        t: "room:presence",
-        onlineCount,
-      });
-    }
+      },
+      socket
+    );
 
     this.ctx.waitUntil(this.syncDirectoryCount(att.roomId, onlineCount));
   }

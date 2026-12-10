@@ -752,9 +752,7 @@ export class AdminInbox extends DurableObject<Env> {
     return new Response("Not found", { status: 404 });
   }
 
-  async webSocketMessage(socket: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    if (typeof raw === "string" && raw === '{"t":"ping"}') {
-      this.sendSocket(socket, { t: "pong" });
-    }
+  async webSocketMessage(_socket: WebSocket, _raw: string | ArrayBuffer): Promise<void> {
+    // Notifications are server-pushed; no client heartbeat frames needed under Hibernation.
   }
 }

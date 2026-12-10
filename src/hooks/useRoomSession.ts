@@ -58,6 +58,8 @@ export function saveRoomNickname(nick: string): void {
   }
 }
 
+const MAX_RECONNECT_ATTEMPTS = 6;
+
 export function useRoomSession(): UseRoomSessionResult {
   const [room, setRoom] = useState<ChatRoomDefinition | null>(null);
   const [status, setStatus] = useState<RoomSocketStatus>("idle");
@@ -74,17 +76,12 @@ export function useRoomSession(): UseRoomSessionResult {
   const destroyedRef = useRef(false);
   const reconnectAttemptRef = useRef(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const heartbeatTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const errorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearTimers = useCallback(() => {
     if (reconnectTimerRef.current) {
       clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
-    }
-    if (heartbeatTimerRef.current) {
-      clearInterval(heartbeatTimerRef.current);
-      heartbeatTimerRef.current = null;
     }
   }, []);
 
@@ -136,11 +133,6 @@ export function useRoomSession(): UseRoomSessionResult {
         if (socketRef.current !== socket || destroyedRef.current) return;
         reconnectAttemptRef.current = 0;
         setStatus("connected");
-        heartbeatTimerRef.current = setInterval(() => {
-          if (socket.readyState === WebSocket.OPEN) {
-            socket.send(JSON.stringify({ t: "ping" }));
-          }
-        }, 25_000);
       };
 
       socket.onmessage = (event) => {
@@ -250,7 +242,7 @@ export function useRoomSession(): UseRoomSessionResult {
         if (socketRef.current !== socket || destroyedRef.current) return;
         socketRef.current = null;
         clearTimers();
-        if (manualLeaveRef.current || ev.code === 4001) {
+        if (manualLeaveRef.current || ev.code === 4001 || ev.code === 4003 || ev.code === 1008) {
           setStatus("closed");
           return;
         }
@@ -259,7 +251,16 @@ export function useRoomSession(): UseRoomSessionResult {
           setStatus("closed");
           return;
         }
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          setStatus("reconnecting");
+          return;
+        }
         const attempt = reconnectAttemptRef.current;
+        if (attempt >= MAX_RECONNECT_ATTEMPTS) {
+          setStatus("closed");
+          showError("تعذّرت إعادة الاتصال بالغرفة تلقائياً. يرجى المحاولة لاحقاً.");
+          return;
+        }
         reconnectAttemptRef.current += 1;
         const delay = Math.min(1000 * Math.pow(2, attempt), 10_000);
         setStatus("reconnecting");
@@ -332,13 +333,26 @@ export function useRoomSession(): UseRoomSessionResult {
 
   useEffect(() => {
     destroyedRef.current = false;
+    const handleOnline = () => {
+      if (
+        !destroyedRef.current &&
+        !manualLeaveRef.current &&
+        activeRoomRef.current &&
+        !socketRef.current
+      ) {
+        reconnectAttemptRef.current = 0;
+        connectToRoom(activeRoomRef.current, nickRef.current, true);
+      }
+    };
+    window.addEventListener("online", handleOnline);
     return () => {
       destroyedRef.current = true;
+      window.removeEventListener("online", handleOnline);
       clearTimers();
       closeSocket();
       if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
     };
-  }, [clearTimers, closeSocket]);
+  }, [clearTimers, closeSocket, connectToRoom]);
 
   return {
     room,

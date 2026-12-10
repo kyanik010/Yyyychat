@@ -44,32 +44,53 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
 
     fetch("/api/feedback/thread?markRead=1", {
       credentials: "include",
       cache: "no-store",
+      signal: controller.signal,
     })
-      .then((res) => res.json() as Promise<{ ok?: boolean; thread?: InboxThread | null; messages?: InboxMessage[] }>)
+      .then(
+        (res) =>
+          res.json() as Promise<{
+            ok?: boolean;
+            hasThread?: boolean;
+            thread?: InboxThread | null;
+            messages?: InboxMessage[];
+          }>
+      )
       .then((data) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         if (data.ok) {
-          setThread(data.thread ?? null);
-          setMessages(Array.isArray(data.messages) ? data.messages : []);
-          onThreadEstablished(0);
+          const exists = Boolean(data.hasThread && data.thread);
+          setThread(exists ? (data.thread ?? null) : null);
+          setMessages(exists && Array.isArray(data.messages) ? data.messages : []);
+          try {
+            if (exists) {
+              localStorage.setItem("sodfa_has_feedback_thread", "1");
+            } else {
+              localStorage.removeItem("sodfa_has_feedback_thread");
+            }
+          } catch {
+            // Ignore storage errors
+          }
+          if (exists) {
+            onThreadEstablished(0);
+          }
         }
       })
       .catch(() => {
-        if (!cancelled) setError("تعذّر تحميل المحادثة حالياً.");
+        if (!controller.signal.aborted) setError("تعذّر تحميل المحادثة حالياً.");
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [isOpen, onThreadEstablished]);
 
